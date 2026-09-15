@@ -12,7 +12,8 @@ const state = {
   currentFormat: 'structured',
   lastSummary: null,     // Raw summary text from Gemini
   allSummaries: {},      // Cached: { structured: '...', timeline: '...', bullets: '...' }
-  lastSenderEmail: null,
+  lastSearchQuery: null, // The raw query the user typed
+  lastSearchMode: null,  // 'sender' | 'topic'
   lastEmailCount: 0,
   activePort: null,
 };
@@ -95,7 +96,8 @@ async function tryAutoDetectSender() {
 function prefillSender(email) {
   const input = document.getElementById('input-sender');
   const badge = document.getElementById('detected-badge');
-  input.value = email;
+  // Wrap as from: operator so the raw query passthrough works correctly
+  input.value = `from:${email}`;
   badge.classList.remove('hidden');
 }
 
@@ -178,11 +180,12 @@ document.getElementById('input-sender').addEventListener('input', () => {
 document.getElementById('btn-summarize').addEventListener('click', startSummarization);
 
 async function startSummarization() {
-  const senderEmail = document.getElementById('input-sender').value.trim();
+  const searchQuery = document.getElementById('input-sender').value.trim();
   const maxResults  = parseInt(document.getElementById('slider-count').value, 10);
   const format      = state.currentFormat;
 
-  if (!senderEmail) {
+  // Any non-empty string is valid (keywords, email addresses, Gmail operators)
+  if (!searchQuery) {
     document.getElementById('input-sender').focus();
     document.getElementById('input-sender').style.borderColor = 'var(--error)';
     setTimeout(() => { document.getElementById('input-sender').style.borderColor = ''; }, 1500);
@@ -190,8 +193,9 @@ async function startSummarization() {
   }
 
   // Reset summaries cache since this is a new search
-  state.allSummaries = {};
-  state.lastSenderEmail = senderEmail;
+  state.allSummaries    = {};
+  state.lastSearchQuery = searchQuery;
+  state.lastSearchMode  = null;  // Will be set from RESULT payload
   state.lastEmailCount  = 0;
   state.lastSummary     = null;
 
@@ -218,7 +222,7 @@ async function startSummarization() {
     }
   });
 
-  state.activePort.postMessage({ type: 'SUMMARIZE', senderEmail, maxResults, format });
+  state.activePort.postMessage({ type: 'SUMMARIZE', searchQuery, maxResults, format });
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -265,23 +269,35 @@ document.getElementById('btn-cancel').addEventListener('click', () => {
 // Results Screen
 // ─────────────────────────────────────────────────────────────────────────────
 
-function handleResult({ summary, emailCount, senderEmail, format }) {
+function handleResult({ summary, emailCount, searchQuery, searchMode, format }) {
   // Mark all steps done
   for (let i = 1; i <= 5; i++) {
     const step = document.getElementById(`step-${i}`);
     if (step) { step.classList.remove('active'); step.classList.add('done'); }
   }
 
-  state.lastSummary    = summary;
-  state.lastEmailCount = emailCount;
-  state.lastSenderEmail = senderEmail;
+  state.lastSummary     = summary;
+  state.lastEmailCount  = emailCount;
+  state.lastSearchQuery = searchQuery;
+  state.lastSearchMode  = searchMode;
 
   // Cache this summary under its format
   state.allSummaries[format] = summary;
 
-  // Update results header
-  document.getElementById('results-sender-display').textContent = senderEmail;
-  document.getElementById('results-count-display').textContent  = `${emailCount} email${emailCount !== 1 ? 's' : ''} analyzed`;
+  // Update results header — adapt label to search mode
+  if (searchMode === 'topic') {
+    document.getElementById('results-sender-display').textContent = `"${searchQuery}"`;
+    document.getElementById('results-count-display').textContent  =
+      `${emailCount} email${emailCount !== 1 ? 's' : ''} found`;
+  } else {
+    // Sender mode: strip the auto-prepended from: for display
+    const displayQuery = searchQuery.startsWith('from:')
+      ? searchQuery.slice(5)
+      : searchQuery;
+    document.getElementById('results-sender-display').textContent = displayQuery;
+    document.getElementById('results-count-display').textContent  =
+      `${emailCount} email${emailCount !== 1 ? 's' : ''} analyzed`;
+  }
 
   // Render the summary content
   renderSummary(summary, format);
@@ -350,8 +366,8 @@ document.querySelectorAll('.result-tab').forEach((tab) => {
       </div>
     `;
 
-    // Re-use the slider/sender values from state (they haven't changed)
-    const senderEmail = state.lastSenderEmail;
+    // Re-use the search query/mode from state (they haven't changed)
+    const searchQuery = state.lastSearchQuery;
     const maxResults  = parseInt(document.getElementById('slider-count').value, 10);
 
     showScreen('loading');
@@ -367,7 +383,7 @@ document.querySelectorAll('.result-tab').forEach((tab) => {
       if (msg.type === 'RESULT')   handleResult(msg);
       if (msg.type === 'ERROR')    handleError(msg.message);
     });
-    state.activePort.postMessage({ type: 'SUMMARIZE', senderEmail, maxResults, format });
+    state.activePort.postMessage({ type: 'SUMMARIZE', searchQuery, maxResults, format });
   });
 });
 
@@ -399,12 +415,20 @@ function renderSummary(text, format) {
 
 /** Parses structured format with ### OVERVIEW / KEY DECISIONS / etc. */
 function renderStructured(text) {
+  // Covers both sender-mode sections and topic-mode sections
   const sectionConfig = {
-    'OVERVIEW':      { cls: 'overview',  icon: '○', label: 'Overview' },
-    'KEY DECISIONS': { cls: 'decisions', icon: '◈', label: 'Key Decisions' },
-    'ACTION ITEMS':  { cls: 'actions',   icon: '☐', label: 'Action Items' },
-    'OPEN QUESTIONS':{ cls: 'questions', icon: '?', label: 'Open Questions' },
-    'NEXT STEPS':    { cls: 'nextsteps', icon: '→', label: 'Next Steps' },
+    'OVERVIEW':           { cls: 'overview',  icon: '○', label: 'Overview' },
+    'KEY DECISIONS':      { cls: 'decisions', icon: '◈', label: 'Key Decisions' },
+    'ACTION ITEMS':       { cls: 'actions',   icon: '☐', label: 'Action Items' },
+    'ACTION ITEMS & NEXT STEPS': { cls: 'actions', icon: '☐', label: 'Action Items & Next Steps' },
+    'OPEN QUESTIONS':     { cls: 'questions', icon: '?', label: 'Open Questions' },
+    'NEXT STEPS':         { cls: 'nextsteps', icon: '→', label: 'Next Steps' },
+    // Topic mode sections
+    'TOPIC SUMMARY':      { cls: 'overview',  icon: '○', label: 'Topic Summary' },
+    'KEY ITEMS':          { cls: 'decisions', icon: '◈', label: 'Key Items & Highlights' },
+    'KEY ITEMS & HIGHLIGHTS': { cls: 'decisions', icon: '◈', label: 'Key Items & Highlights' },
+    "WHO'S INVOLVED":     { cls: 'questions', icon: '👥', label: "Who's Involved" },
+    'DEADLINES & DATES':  { cls: 'nextsteps', icon: '📅', label: 'Deadlines & Dates' },
   };
 
   const sections = parseMarkdownSections(text);
@@ -610,8 +634,15 @@ function showCopyToast() {
 
 document.getElementById('btn-export').addEventListener('click', () => {
   if (!state.lastSummary) return;
-  const filename  = `mailbuddy-${state.lastSenderEmail?.split('@')[0] || 'summary'}-${new Date().toISOString().slice(0,10)}.md`;
-  const mdContent = `# MailBuddy Summary\n\n**Sender:** ${state.lastSenderEmail}\n**Emails analyzed:** ${state.lastEmailCount}\n**Format:** ${state.currentFormat}\n**Generated:** ${new Date().toLocaleString()}\n\n---\n\n${state.lastSummary}`;
+  const q        = state.lastSearchQuery || 'summary';
+  const slug     = q.replace(/[^a-z0-9]+/gi, '-').toLowerCase().slice(0, 30);
+  const filename = `mailbuddy-${slug}-${new Date().toISOString().slice(0,10)}.md`;
+
+  const headerLabel = state.lastSearchMode === 'topic'
+    ? `**Search query:** "${q}"`
+    : `**Sender:** ${q.startsWith('from:') ? q.slice(5) : q}`;
+
+  const mdContent = `# MailBuddy Summary\n\n${headerLabel}\n**Emails analyzed:** ${state.lastEmailCount}\n**Format:** ${state.currentFormat}\n**Generated:** ${new Date().toLocaleString()}\n\n---\n\n${state.lastSummary}`;
 
   const blob = new Blob([mdContent], { type: 'text/markdown' });
   const url  = URL.createObjectURL(blob);

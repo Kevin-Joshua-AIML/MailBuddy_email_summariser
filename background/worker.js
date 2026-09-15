@@ -9,6 +9,8 @@
 //    token duplication from "On [date], [name] wrote:" blocks.
 //  - Progress is streamed back to the side panel via chrome.runtime.connect()
 //    ports, allowing real-time step updates without a backend server.
+//  - Search supports any Gmail query operator (from:, subject:, keywords, etc.).
+//    A detectSearchMode() heuristic switches between sender and topic prompts.
 
 'use strict';
 
@@ -276,16 +278,53 @@ async function fetchWithRetry(url, options, maxRetries = 3) {
 }
 
 /**
- * Lists message IDs from a given sender using Gmail's search query syntax.
+ * Detects whether a query is a sender search or a topic/keyword search.
+ *
+ * Rules:
+ *  - Bare email address (no spaces, contains @) → 'sender'
+ *  - Starts with "from:" and nothing else follows → 'sender'
+ *  - Everything else (keywords, subjects, labels, mixed operators) → 'topic'
+ *
+ * This controls which Gemini prompt template is used and how the result
+ * header is displayed in the side panel.
  */
-async function fetchMessageIds(token, senderEmail, maxResults) {
-  const query = encodeURIComponent(`from:${senderEmail}`);
-  const url = `${GMAIL_API_BASE}/messages?q=${query}&maxResults=${maxResults}`;
+function detectSearchMode(query) {
+  const q = query.trim();
+  // Bare email address: no spaces, contains exactly one @
+  if (/^[^\s]+@[^\s]+\.[^\s]+$/.test(q)) return 'sender';
+  // from:email with nothing else (e.g. "from:boss@corp.com")
+  if (/^from:\S+\s*$/i.test(q)) return 'sender';
+  return 'topic';
+}
+
+/**
+ * Lists message IDs matching a Gmail search query.
+ *
+ * If the search mode is 'sender' and the query is a bare email address
+ * (no from: prefix), we auto-prepend "from:" so Gmail returns only
+ * emails FROM that address — not emails TO or CC-ing that address.
+ */
+async function fetchMessageIds(token, searchQuery, maxResults) {
+  const mode = detectSearchMode(searchQuery);
+  let apiQuery = searchQuery.trim();
+
+  // Catch 1: auto-prepend from: for bare email addresses
+  if (mode === 'sender' && !apiQuery.toLowerCase().startsWith('from:')) {
+    apiQuery = `from:${apiQuery}`;
+  }
+
+  const url = `${GMAIL_API_BASE}/messages?q=${encodeURIComponent(apiQuery)}&maxResults=${maxResults}`;
   const response = await fetchWithRetry(url, {
     headers: { Authorization: `Bearer ${token}` },
   });
   const data = await response.json();
-  return (data.messages || []).map((m) => m.id);
+
+  // Catch 3: Gmail returns {} with no "messages" key when there are 0 results
+  if (!data.messages || data.messages.length === 0) {
+    throw new Error(`No emails found matching "${searchQuery}". Try a different search term.`);
+  }
+
+  return data.messages.map((m) => m.id);
 }
 
 /**
@@ -339,6 +378,10 @@ async function fetchMessagesChunked(token, messageIds, onProgress) {
 /**
  * Sorts messages chronologically and concatenates their cleaned bodies
  * into a single structured thread string for the LLM.
+ *
+ * Catch 2: In topic mode, emails come from different senders with different
+ * subjects. Each block now explicitly includes FROM / DATE / SUBJECT so the
+ * LLM can clearly attribute context and avoid conflating separate emails.
  */
 function buildThreadText(messages) {
   const sorted = [...messages].sort(
@@ -364,10 +407,12 @@ function buildThreadText(messages) {
           })
         : meta.dateStr || 'Unknown date';
 
+      // Full metadata header on every block (critical for topic-mode attribution)
       return (
-        `--- EMAIL ${index + 1} | ${dateStr} ---\n` +
-        `Subject: ${meta.subject}\n` +
-        `From: ${meta.from}\n\n` +
+        `=== EMAIL ${index + 1} of ${sorted.length} ===\n` +
+        `FROM:    ${meta.from}\n` +
+        `DATE:    ${dateStr}\n` +
+        `SUBJECT: ${meta.subject}\n\n` +
         body
       );
     })
@@ -382,63 +427,124 @@ function buildThreadText(messages) {
 
 /**
  * Builds a structured prompt for the Gemini LLM.
- * The system instruction includes defensive guidance against email artifacts
- * per the implementation plan's prompt engineering requirements.
+ *
+ * Two modes:
+ *  - 'sender': existing PM summarization (overview, decisions, actions, questions)
+ *  - 'topic':  keyword/operator search extraction (topic summary, key items,
+ *              who's involved, action items, deadlines)
+ *
+ * All 3 format tabs (structured / timeline / bullets) have mode-specific variants.
  */
-function buildGeminiPrompt(threadText, format, senderEmail, emailCount) {
-  const systemContext = `You are an expert project management assistant analyzing email communications.
-You are processing raw email data that has been automatically cleaned. Ignore any lingering email signatures, boilerplate legal disclaimers, unsubscribe footers, or fragmented quoted text that may remain. Focus strictly on the core message intent of each timestamped email block.
-Extract only actionable, decision-relevant intelligence for a project manager.`;
+function buildGeminiPrompt(threadText, format, searchQuery, emailCount, searchMode) {
+  const baseContext = `You are an expert email analyst for a project manager.
+You are processing ${emailCount} emails that have been automatically cleaned.
+Ignore any lingering email signatures, boilerplate legal disclaimers, unsubscribe
+footers, or fragmented quoted text. Focus strictly on the core message content.
+Each email block is clearly delimited with FROM / DATE / SUBJECT headers.`;
 
-  const formatInstructions = {
-    structured: `Return your analysis using EXACTLY these section headers. Do not add extra headers or omit any:
+  // ── SENDER MODE PROMPTS (existing behaviour) ─────────────────────────────
+  const senderPrompts = {
+    structured: `Return your analysis using EXACTLY these section headers:
 
 ### OVERVIEW
-[2-3 sentences covering the overall context, project name if identifiable, and the purpose of this email thread]
+[2-3 sentences: overall context, project name if identifiable, purpose of this thread]
 
 ### KEY DECISIONS
-- [Each confirmed decision or agreement that was made]
-- [Use "No formal decisions recorded" if none were found]
+- [Each confirmed decision or agreement]
+- [Use "No formal decisions recorded" if none]
 
 ### ACTION ITEMS
-- [ ] [Task description] | Owner: [person's name if mentioned, else "Unspecified"] | Deadline: [specific date if mentioned, else "Not specified"]
-- [One bullet per action item; list all you can find]
+- [ ] [Task] | Owner: [name or "Unspecified"] | Deadline: [date or "Not specified"]
 
 ### OPEN QUESTIONS
-- [Any unresolved questions, pending approvals, or items awaiting a response]
+- [Unresolved questions, pending approvals, items awaiting response]
 - [Use "No open questions identified" if none]
 
 ### NEXT STEPS
-- [Concrete next steps, follow-ups, or scheduled meetings mentioned in the emails]`,
+- [Concrete follow-ups, scheduled meetings, or next actions mentioned]`,
 
-    timeline: `Return a chronological timeline using EXACTLY this format:
+    timeline: `Create a chronological timeline using EXACTLY this format:
 
 ### TIMELINE
 
-**[Date from email header, e.g., "Sep 3, 2024"]** — [1-2 sentence summary of what was communicated, decided, or requested in that email]
+**[Date from email header]** — [1-2 sentence summary of what was communicated, decided, or requested]
 
-[Repeat one entry per email, oldest to newest, showing how the conversation evolved]`,
+[One entry per email, oldest to newest, showing how the conversation evolved]`,
 
-    bullets: `Return a flat, priority-ordered bullet digest using EXACTLY this format:
+    bullets: `Return a flat, priority-ordered bullet digest:
 
 ### KEY POINTS
 
 - [Most critical piece of information, decision, or action required]
 - [Second most important]
-- [Continue listing all significant points, sorted by importance, maximum 15 bullets]`,
+- [Continue, sorted by importance, maximum 15 bullets]`,
   };
 
-  return `${systemContext}
+  // ── TOPIC MODE PROMPTS (new) ──────────────────────────────────────────────
+  const topicPrompts = {
+    structured: `The user searched for: "${searchQuery}"
+Extract what the user needs to know about "${searchQuery}" from these emails.
 
-**Sender being analyzed:** ${senderEmail}
-**Total emails in this thread batch:** ${emailCount}
-**Requested output format:** ${format.toUpperCase()}
+RULES:
+- Ignore content clearly unrelated to "${searchQuery}".
+- For promotional offers: extract what the offer is, how to claim it, expiry date.
+- For project/task emails: extract status, owner, blockers.
+- Rank items by relevance and recency — most important first.
+- Each bullet: max 2 sentences.
 
-${formatInstructions[format]}
+### TOPIC SUMMARY
+[One paragraph: what is "${searchQuery}" based on these emails? Who are the key senders?]
 
---- BEGIN EMAIL THREAD ---
+### KEY ITEMS & HIGHLIGHTS
+- [Most important facts, offers, updates, or deliverables related to "${searchQuery}"]
+
+### WHO'S INVOLVED
+- [Sender name / organisation]: [what they communicated about "${searchQuery}"]
+
+### ACTION ITEMS & NEXT STEPS
+- [ ] [What the user should do] | Source: [sender attribution]
+
+### DEADLINES & DATES
+- [Expiry dates, event dates, launch dates, milestones — or "None identified"]`,
+
+    timeline: `The user searched for: "${searchQuery}"
+Create a chronological progression of how "${searchQuery}" developed across these emails.
+
+### TIMELINE
+
+**[Date]** — **[Sender]** ([Subject]): [What happened, was announced, or was decided regarding "${searchQuery}"]
+
+[One entry per relevant email, oldest to newest. Skip emails with no meaningful content about "${searchQuery}".]`,
+
+    bullets: `The user searched for: "${searchQuery}"
+Provide a high-density, flat bullet digest about "${searchQuery}".
+
+### KEY POINTS
+
+- [Most critical or time-sensitive item first]
+- [Rank strictly by importance, not chronology]
+- [Include sender attribution and deadlines where applicable]
+- [Max 2 sentences per bullet; maximum 15 bullets total]`,
+  };
+
+  const prompts = searchMode === 'sender' ? senderPrompts : topicPrompts;
+  const formatInstruction = prompts[format] || prompts.structured;
+
+  const contextLabel = searchMode === 'sender'
+    ? `Sender being analyzed: ${searchQuery}`
+    : `Search query: "${searchQuery}"`;
+
+  return `${baseContext}
+
+${contextLabel}
+Total emails: ${emailCount}
+Output format: ${format.toUpperCase()}
+
+${formatInstruction}
+
+--- BEGIN EMAILS ---
 ${threadText}
---- END EMAIL THREAD ---
+--- END EMAILS ---
 
 Generate the ${format} summary now, following the format above precisely:`;
 }
@@ -599,7 +705,8 @@ chrome.runtime.onConnect.addListener((port) => {
   port.onMessage.addListener(async (msg) => {
     if (msg.type !== 'SUMMARIZE') return;
 
-    const { senderEmail, maxResults, format } = msg;
+    const { searchQuery, maxResults, format } = msg;
+    const searchMode = detectSearchMode(searchQuery);
 
     const send = (payload) => {
       try { port.postMessage(payload); } catch { /* port closed */ }
@@ -613,22 +720,19 @@ chrome.runtime.onConnect.addListener((port) => {
       sendProgress(1, 'Authenticating with Gmail…', '');
       let token;
       try {
-        token = await getAuthToken(false); // Try silent first
+        token = await getAuthToken(false);
       } catch {
-        token = await getAuthToken(true);  // Interactive fallback
+        token = await getAuthToken(true);
       }
 
       // ── Step 2: Fetch Message IDs ───────────────────────────────────────────
-      sendProgress(2, 'Searching for emails…', `from:${senderEmail}`);
-      const messageIds = await fetchMessageIds(token, senderEmail, maxResults);
+      const queryDisplay = searchMode === 'sender'
+        ? `from:${searchQuery}`
+        : `"${searchQuery}"`;
+      sendProgress(2, 'Searching for emails…', queryDisplay);
 
-      if (messageIds.length === 0) {
-        send({
-          type: 'ERROR',
-          message: `No emails found from "${senderEmail}". Double-check the address and try again.`,
-        });
-        return;
-      }
+      // fetchMessageIds now throws if no results (Catch 3 guard inside)
+      const messageIds = await fetchMessageIds(token, searchQuery, maxResults);
 
       // ── Step 3: Fetch Full Messages (chunked) ───────────────────────────────
       sendProgress(3, `Fetching ${messageIds.length} email(s)…`, 'Downloading in batches of 10');
@@ -647,8 +751,7 @@ chrome.runtime.onConnect.addListener((port) => {
       if (!threadText || threadText.length < 50) {
         send({
           type: 'ERROR',
-          message:
-            'Could not extract readable text from these emails. They may be image-only or empty.',
+          message: 'Could not extract readable text from these emails. They may be image-only or empty.',
         });
         return;
       }
@@ -667,14 +770,15 @@ chrome.runtime.onConnect.addListener((port) => {
       }
 
       sendProgress(5, 'Generating AI summary…', `Model: ${model}`);
-      const prompt = buildGeminiPrompt(threadText, format, senderEmail, messages.length);
+      const prompt = buildGeminiPrompt(threadText, format, searchQuery, messages.length, searchMode);
       const summary = await callGeminiAPI(apiKey, prompt, model);
 
       send({
         type: 'RESULT',
         summary,
         emailCount: messages.length,
-        senderEmail,
+        searchQuery,
+        searchMode,
         format,
       });
     } catch (error) {

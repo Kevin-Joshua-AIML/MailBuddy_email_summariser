@@ -42,7 +42,7 @@
       <div class="auth-features">
         <div class="feature-item">
           <span class="feature-dot"></span>
-          Fetch up to 50 emails from any sender
+          Search by sender, keyword, subject, or any Gmail operator
         </div>
         <div class="feature-item">
           <span class="feature-dot"></span>
@@ -115,18 +115,18 @@
         <span>No Gemini API key set. <a id="warning-settings-link" href="#">Open Settings</a></span>
       </div>
 
-      <!-- Sender Email Input -->
+      <!-- Search Query Input -->
       <div class="form-group">
-        <label class="form-label" for="input-sender">Sender Email</label>
+        <label class="form-label" for="input-sender">Search Query</label>
         <div class="input-wrap">
           <svg class="input-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/>
+            <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
           </svg>
           <input
-            type="email"
+            type="text"
             id="input-sender"
             class="form-input"
-            placeholder="sarah@company.com"
+            placeholder="sarah@company.com, freebies, subject:invoice…"
             autocomplete="off"
             spellcheck="false"
           />
@@ -134,13 +134,13 @@
             ✓ Auto
           </div>
         </div>
-        <p class="form-hint">Type any Gmail address — or open an email and it auto-fills</p>
+        <p class="form-hint">Sender email, keyword, or any Gmail search operator</p>
       </div>
 
       <!-- Email Count Slider -->
       <div class="form-group">
         <label class="form-label">
-          Emails to Analyze
+          Max results
           <span class="count-pill" id="count-display">20</span>
         </label>
         <input
