@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MailBuddy — Settings</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="options.css" />
+</head>
+<body>
+
+  <div class="page">
+
+    <!-- Sidebar Navigation -->
+    <aside class="sidebar">
+      <div class="sidebar-brand">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+          <rect x="2" y="5" width="20" height="14" rx="2" stroke="url(#sGrad)" stroke-width="1.5"/>
+          <path d="M2 7l10 6.5L22 7" stroke="url(#sGrad)" stroke-width="1.5" stroke-linecap="round"/>
+          <defs>
+            <linearGradient id="sGrad" x1="2" y1="5" x2="22" y2="19" gradientUnits="userSpaceOnUse">
+              <stop stop-color="#6366f1"/><stop offset="1" stop-color="#8b5cf6"/>
+            </linearGradient>
+          </defs>
+        </svg>
+        <div>
+          <div class="brand-name">MailBuddy</div>
+          <div class="brand-sub">Settings</div>
+        </div>
+      </div>
+
+      <nav class="sidebar-nav">
+        <button class="nav-item active" data-tab="api-key">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0 3 3L22 7l-3-3m-3.5 3.5L19 4"/>
+          </svg>
+          API Key
+        </button>
+        <button class="nav-item" data-tab="defaults">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="3"/><path d="M12 1v2m0 18v2M4.22 4.22l1.42 1.42m12.72 12.72 1.42 1.42M1 12h2m18 0h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/>
+          </svg>
+          Defaults
+        </button>
+        <button class="nav-item" data-tab="account">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>
+          </svg>
+          Account
+        </button>
+        <button class="nav-item" data-tab="about">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>
+          </svg>
+          About
+        </button>
+      </nav>
+    </aside>
+
+    <!-- Main Content -->
+    <main class="main-content">
+
+      <!-- ── TAB: API Key ── -->
+      <section id="tab-api-key" class="tab-section active">
+        <div class="section-header">
+          <h1 class="section-title">Gemini API Key</h1>
+          <p class="section-desc">
+            MailBuddy uses Google's Gemini to summarize your emails.
+            Your API key is stored locally and never sent to any third-party server —
+            it goes directly from your browser to Google's API.
+          </p>
+        </div>
+
+        <div class="info-banner">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>
+          </svg>
+          <span>
+            Get a free API key at
+            <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener">aistudio.google.com</a>.
+            The <strong>gemini-2.5-flash</strong> model is free within generous rate limits.
+          </span>
+        </div>
+
+        <div class="card">
+          <div class="card-section">
+            <label class="field-label" for="input-api-key">Gemini API Key</label>
+            <div class="input-group">
+              <input
+                type="password"
+                id="input-api-key"
+                class="field-input"
+                placeholder="AIza…"
+                autocomplete="off"
+                spellcheck="false"
+              />
+              <button id="btn-toggle-key" class="btn-icon-sm" title="Show/hide key" aria-label="Toggle key visibility">
+                <svg id="eye-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="card-section">
+            <label class="field-label" for="input-model">Gemini Model</label>
+            <input
+              type="text"
+              id="input-model"
+              class="field-input"
+              placeholder="gemini-2.5-flash"
+              autocomplete="off"
+              spellcheck="false"
+            />
+            <p class="field-hint">
+              Enter any valid Gemini model name. Use
+              <code>gemini-2.5-flash</code> for best speed/cost balance.
+              Update this field when Google releases newer models.
+            </p>
+          </div>
+
+          <div class="card-footer">
+            <button id="btn-test-key" class="btn btn-secondary">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                <polyline points="20 6 9 17 4 12"/>
+              </svg>
+              Test Connection
+            </button>
+            <button id="btn-save-key" class="btn btn-primary">Save API Key</button>
+          </div>
+
+          <div id="key-status" class="status-message hidden"></div>
+        </div>
+      </section>
+
+      <!-- ── TAB: Defaults ── -->
+      <section id="tab-defaults" class="tab-section">
+        <div class="section-header">
+          <h1 class="section-title">Default Settings</h1>
+          <p class="section-desc">Adjust the default values shown in the MailBuddy side panel.</p>
+        </div>
+
+        <div class="card">
+          <div class="card-section">
+            <label class="field-label">
+              Default Email Count
+              <span class="value-badge" id="defaults-count-display">20</span>
+            </label>
+            <input
+              type="range"
+              id="defaults-slider-count"
+              class="slider"
+              min="10"
+              max="50"
+              step="10"
+              value="20"
+              aria-label="Default number of emails"
+            />
+            <div class="slider-ticks">
+              <span>10</span><span>20</span><span>30</span><span>50</span>
+            </div>
+            <p class="field-hint">
+              Start with <strong>20</strong> — project management threads rarely need
+              more than 20 emails before context becomes stale.
+            </p>
+          </div>
+
+          <div class="card-section">
+            <label class="field-label">Default Summary Format</label>
+            <div class="radio-group">
+              <label class="radio-option">
+                <input type="radio" name="default-format" value="structured" id="r-structured" />
+                <div class="radio-content">
+                  <span class="radio-label">Structured</span>
+                  <span class="radio-desc">Decisions, Actions, Open Questions</span>
+                </div>
+              </label>
+              <label class="radio-option">
+                <input type="radio" name="default-format" value="timeline" id="r-timeline" />
+                <div class="radio-content">
+                  <span class="radio-label">Timeline</span>
+                  <span class="radio-desc">Chronological event summary</span>
+                </div>
+              </label>
+              <label class="radio-option">
+                <input type="radio" name="default-format" value="bullets" id="r-bullets" />
+                <div class="radio-content">
+                  <span class="radio-label">Bullets</span>
+                  <span class="radio-desc">Priority-sorted quick digest</span>
+                </div>
+              </label>
+            </div>
+          </div>
+
+          <div class="card-footer">
+            <button id="btn-save-defaults" class="btn btn-primary">Save Defaults</button>
+          </div>
+          <div id="defaults-status" class="status-message hidden"></div>
+        </div>
+      </section>
+
+      <!-- ── TAB: Account ── -->
+      <section id="tab-account" class="tab-section">
+        <div class="section-header">
+          <h1 class="section-title">Gmail Account</h1>
+          <p class="section-desc">
+            MailBuddy uses OAuth 2.0 (read-only) to access your Gmail.
+            No emails are stored — they are fetched on demand and discarded after summarization.
+          </p>
+        </div>
+
+        <div class="card">
+          <div class="card-section">
+            <div class="account-row" id="account-info-row">
+              <div class="account-avatar" id="account-avatar">?</div>
+              <div class="account-details">
+                <div class="account-email" id="account-email">Not connected</div>
+                <div class="account-status" id="account-status">—</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card-section">
+            <div class="notice-box">
+              <strong>🔒 OAuth Consent Screen — Testing Mode</strong><br/>
+              Keep your Google Cloud OAuth consent screen in <strong>"Testing" mode</strong>.
+              This lets you add up to 100 whitelisted Google accounts without needing a
+              CASA Tier 2 security audit (required for gmail.readonly production apps).
+              This is ideal for personal or team use.
+            </div>
+          </div>
+
+          <div class="card-footer">
+            <button id="btn-disconnect" class="btn btn-danger">Disconnect Gmail</button>
+          </div>
+          <div id="account-status-msg" class="status-message hidden"></div>
+        </div>
+      </section>
+
+      <!-- ── TAB: About ── -->
+      <section id="tab-about" class="tab-section">
+        <div class="section-header">
+          <h1 class="section-title">About MailBuddy</h1>
+        </div>
+
+        <div class="card">
+          <div class="card-section">
+            <div class="about-logo">
+              <svg width="40" height="40" viewBox="0 0 24 24" fill="none">
+                <rect x="2" y="5" width="20" height="14" rx="2" stroke="url(#aGrad)" stroke-width="1.5"/>
+                <path d="M2 7l10 6.5L22 7" stroke="url(#aGrad)" stroke-width="1.5" stroke-linecap="round"/>
+                <defs>
+                  <linearGradient id="aGrad" x1="2" y1="5" x2="22" y2="19" gradientUnits="userSpaceOnUse">
+                    <stop stop-color="#6366f1"/><stop offset="1" stop-color="#8b5cf6"/>
+                  </linearGradient>
+                </defs>
+              </svg>
+              <div>
+                <div class="about-name">MailBuddy</div>
+                <div class="about-version">Version 1.0.0</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card-section">
+            <div class="about-grid">
+              <div class="about-item">
+                <span class="about-item-label">Gmail Access</span>
+                <span class="about-item-value">Read-only (gmail.readonly)</span>
+              </div>
+              <div class="about-item">
+                <span class="about-item-label">Data Storage</span>
+                <span class="about-item-value">API key in chrome.storage.sync only</span>
+              </div>
+              <div class="about-item">
+                <span class="about-item-label">Emails Stored</span>
+                <span class="about-item-value">Never — fetched on demand only</span>
+              </div>
+              <div class="about-item">
+                <span class="about-item-label">AI Provider</span>
+                <span class="about-item-value">Google Gemini (your API key)</span>
+              </div>
+              <div class="about-item">
+                <span class="about-item-label">Backend Server</span>
+                <span class="about-item-value">None — fully client-side</span>
+              </div>
+              <div class="about-item">
+                <span class="about-item-label">Rate Limiting</span>
+                <span class="about-item-value">Chunked fetching (10/batch, 500ms delay)</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="card-section">
+            <p class="about-desc">
+              MailBuddy is an open-source Chrome extension for project managers who need to
+              quickly synthesize email threads from a single sender. It works entirely within
+              your browser — your emails never leave your device except to go directly to Google's
+              Gemini API for summarization.
+            </p>
+          </div>
+        </div>
+      </section>
+
+    </main>
+  </div>
+
+  <script src="options.js"></script>
+</body>
+</html>

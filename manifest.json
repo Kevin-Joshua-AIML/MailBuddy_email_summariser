@@ -1,0 +1,50 @@
+{
+  "manifest_version": 3,
+  "name": "MailBuddy — PM Email Summarizer",
+  "version": "1.0.0",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAsdSGew+fGEiouyVRTzMt29r4C5DjvT8IsYex3B+4ZmhcWahylhyMY462EuBgrS87aGlnLcu4fcKtXz6qcMnlLzXbvGDcMUoPD50S6gxVgp+yIA5sH42AjCNlhokB22WDweT5zb7ZrKy4O1jW+34SeIGjmnELgoRUfeyK5wGIbJACe4v0XfYIxmJRJD/r8cjv0uWWwtY7csJj8M2bL2a821EIRwsyvEfFNAWsb06rlArsOKP65uC2LVAdW+3gauFmWgUFOzw0hcViokSUnn4E61VWbb/iR/4KFk+Tvic8tAqNCfbrtNLoug9GJpx+etC0bBvE+CYnD0N98IPR7xMhKwIDAQAB",
+  "description": "Summarize all emails from a contact using AI — built for project managers. Powered by Gemini.",
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "permissions": [
+    "identity",
+    "storage",
+    "sidePanel",
+    "activeTab"
+  ],
+  "host_permissions": [
+    "https://mail.google.com/*",
+    "https://gmail.googleapis.com/*",
+    "https://www.googleapis.com/*",
+    "https://generativelanguage.googleapis.com/*"
+  ],
+  "background": {
+    "service_worker": "background/worker.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://mail.google.com/*"
+      ],
+      "js": [
+        "content/gmail-helper.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "side_panel": {
+    "default_path": "sidepanel/index.html"
+  },
+  "action": {
+    "default_title": "Open MailBuddy",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "options_page": "options/index.html"
+}

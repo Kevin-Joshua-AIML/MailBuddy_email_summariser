@@ -1,0 +1,15 @@
+# Never commit personal API keys or secrets
+*.env
+.env.*
+
+# macOS
+.DS_Store
+**/.DS_Store
+
+# Chrome extension packed files (generated, not source)
+*.crx
+*.pem
+
+# Editor
+.vscode/
+.idea/
