@@ -58,7 +58,7 @@ const modelInput  = document.getElementById('input-model');
 // Load saved values
 chrome.storage.sync.get(['geminiApiKey', 'geminiModel'], ({ geminiApiKey, geminiModel }) => {
   if (geminiApiKey) apiKeyInput.value = geminiApiKey;
-  modelInput.value = geminiModel || 'gemini-2.5-flash';
+  modelInput.value = geminiModel || 'gemini-3.8-flash';
 });
 
 // Toggle key visibility
@@ -79,7 +79,7 @@ document.getElementById('btn-toggle-key').addEventListener('click', () => {
 // Save API Key
 document.getElementById('btn-save-key').addEventListener('click', async () => {
   const key   = apiKeyInput.value.trim();
-  const model = modelInput.value.trim() || 'gemini-2.5-flash';
+  const model = modelInput.value.trim() || 'gemini-3.8-flash';
 
   if (!key) {
     showStatus('key-status', 'Please enter an API key.', 'error');
@@ -93,7 +93,7 @@ document.getElementById('btn-save-key').addEventListener('click', async () => {
 // Test API Key
 document.getElementById('btn-test-key').addEventListener('click', async () => {
   const key   = apiKeyInput.value.trim();
-  const model = modelInput.value.trim() || 'gemini-2.5-flash';
+  const model = modelInput.value.trim() || 'gemini-3.8-flash';
 
   if (!key) {
     showStatus('key-status', 'Enter an API key first.', 'error');
