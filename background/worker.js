@@ -823,7 +823,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message.type === 'TEST_API_KEY') {
     const { apiKey, model } = message;
     const testPrompt = 'Respond with exactly: "MailBuddy connection successful."';
-    callGeminiAPI(apiKey, testPrompt, model || 'gemini-2.5-flash')
+    callGeminiAPI(apiKey, testPrompt, model || 'gemini-3.8-flash')
       .then(() => sendResponse({ success: true }))
       .catch((err) => sendResponse({ success: false, error: err.message }));
     return true;

@@ -1,27 +1,30 @@
-# MailBuddy — PM Email Summarizer
+# MailBuddy — Gmail AI Summarizer
 
-> AI-powered Chrome extension that summarizes all emails from a contact at once. Built for project managers using the Gmail REST API + Google Gemini.
+> AI-powered Chrome extension (Manifest V3) that summarizes Gmail threads by **sender** or **topic/keyword** using the Gmail REST API and Google Gemini.  
+> *Note: This repository is a reference implementation for local/unpacked use and is not currently published on extension stores.*
 
 ---
 
 ## How It Works
 
-Gmail's UI only renders the currently open email — you can't scrape closed threads. MailBuddy bypasses this by calling the **Gmail REST API** directly, fetching raw email payloads server-side, cleaning them locally, then sending the aggregated thread to **Gemini** for structured summarization.
+Gmail's UI only renders the currently open email — you can't scrape closed threads. MailBuddy bypasses this by calling the **Gmail REST API** directly, fetching matching email payloads, cleaning them locally in the browser, and sending the aggregated thread to **Gemini** using a dual-mode prompt (sender-focused vs. topic-focused).
 
 ```
-User clicks "Summarize"
+User enters sender or topic query & clicks "Summarize"
         ↓
-OAuth 2.0 token (chrome.identity, gmail.readonly)
+OAuth 2.0 token (chrome.identity.launchWebAuthFlow, gmail.readonly)
         ↓
-Gmail API: messages.list?q=from:sender@email.com
+detectSearchMode() → sender (from: isolation) OR topic/keyword/operator query
+        ↓
+Gmail API: messages.list?q=<query>&maxResults=<N>
         ↓
 Gmail API: messages.get × N  (chunked 10/batch, 500ms delay)
         ↓
-Strip HTML / quoted replies / signatures  (local, no server)
+Strip HTML / quoted replies / signatures + add FROM/DATE/SUBJECT headers (local)
         ↓
-Gemini API: generateContent  (your API key, direct from browser)
+Gemini API: generateContent  (dual-mode prompt, your API key, direct from browser)
         ↓
-Structured summary rendered in Gmail Side Panel
+Structured / Timeline / Bullet summary rendered in Side Panel
 ```
 
 ---
@@ -29,66 +32,66 @@ Structured summary rendered in Gmail Side Panel
 ## Features
 
 - **Gmail Side Panel** — persistent panel that stays open while you browse
-- **3 Summary Formats** — Structured (decisions + actions), Timeline, Bullets
+- **Dual-Mode Search** — supports **sender-based filtering** (auto-prepends `from:` to exclude TO/CC mentions) as well as **topic, keyword, and Gmail operator queries** (e.g. `subject:invoice`, `freebies`)
+- **3 Summary Formats** — Structured, Timeline, and Bullets, each with sender-aware and topic-aware prompt templates
 - **Format Caching** — switch between formats without re-fetching
-- **Auto Sender Detection** — content script detects the open email's sender
-- **Manual Fallback** — always type any email address yourself
-- **Rate-Limit Safe** — chunked fetching (10 emails/batch, 500ms delay) prevents 429 errors
-- **Token Deduplication** — quoted reply chains stripped before LLM call
-- **BYOK** — Bring Your Own Gemini API key, stored locally in `chrome.storage.sync`
+- **Auto Sender Detection** — content script detects the open email's sender and pre-fills `from:<email>`
+- **Rate-Limit Safe** — chunked fetching (10 emails/batch, 500ms delay) with exponential backoff on 429s
+- **Token Deduplication** — quoted reply chains and signatures stripped before LLM call
+- **BYOK** — Bring Your Own Gemini API key & configurable model name, stored locally in `chrome.storage.sync`
 - **Export** — copy summary to clipboard or download as `.md` file
 
 ---
 
-## Setup
+## Setup (Local / Unpacked)
 
-### Step 1 — Google Cloud Project & OAuth Client ID
+### Step 1 — Load the Extension in Chrome / Brave
+
+1. Open `chrome://extensions` (or `brave://extensions`)
+2. Enable **Developer Mode** (top-right toggle)
+3. Click **Load unpacked** → select the `mailbuddy/` folder
+4. Copy the **Extension ID** shown on the card (e.g. `abcdefghijklmnopqrstuvwxyz123456`)
+
+### Step 2 — Google Cloud Project & OAuth Client ID
 
 > **Important:** Keep your OAuth consent screen in **"Testing" mode** at all times.  
-> `gmail.readonly` is a Restricted Scope. Moving to Production requires a CASA Tier 2 security audit. In Testing mode you can whitelist up to 100 Google accounts — ideal for personal/team use.
+> `gmail.readonly` is a Restricted Scope. Moving to Production requires a CASA Tier 2 security audit. In Testing mode you can whitelist up to 100 Google accounts — ideal for personal/reference use.
 
-1. Go to [console.cloud.google.com](https://console.cloud.google.com)
-2. Create a new project (e.g. `mailbuddy`)
-3. Enable the **Gmail API**: APIs & Services → Library → Gmail API → Enable
+1. Go to [console.cloud.google.com](https://console.cloud.google.com) and create a new project (e.g. `mailbuddy`)
+2. Enable the **Gmail API**: **APIs & Services → Library → Gmail API → Enable**
+3. Configure the **OAuth Consent Screen** (External, **Testing** mode) and add your Gmail address under **Test users**
 4. Go to **APIs & Services → Credentials → Create Credentials → OAuth Client ID**
-5. Application type: **Chrome Extension**
-6. Enter your extension's ID (you'll get this after loading unpacked — see Step 3)
+5. Application type: **Web application** (required for `launchWebAuthFlow` in unpacked extensions)
+6. Under **Authorized redirect URIs**, add:
+   ```
+   https://<YOUR_EXTENSION_ID>.chromiumapp.org/
+   ```
 7. Copy the generated **Client ID**
 
-### Step 2 — Add Your Client ID to the Manifest
+### Step 3 — Add Your Client ID to `background/worker.js`
 
-Open [`manifest.json`](./manifest.json) and replace the placeholder:
+Open [`background/worker.js`](./background/worker.js) and set `OAUTH_CLIENT_ID` to your own Web application Client ID:
 
-```json
-"oauth2": {
-  "client_id": "YOUR_GOOGLE_OAUTH_CLIENT_ID.apps.googleusercontent.com",
-  ...
-}
+```js
+const OAUTH_CLIENT_ID = 'YOUR_GOOGLE_OAUTH_CLIENT_ID.apps.googleusercontent.com';
 ```
 
-### Step 3 — Load the Extension in Chrome
-
-1. Open Chrome → navigate to `chrome://extensions`
-2. Enable **Developer Mode** (top right toggle)
-3. Click **Load unpacked** → select the `mailbuddy/` folder
-4. Copy the Extension ID that appears (e.g. `abcdefghijklmnopqrstuvwxyz123456`)
-5. Go back to Step 1 and add this ID to your GCP OAuth credential
+Reload the extension in `chrome://extensions` after saving.
 
 ### Step 4 — Get a Gemini API Key
 
 1. Go to [aistudio.google.com/app/apikey](https://aistudio.google.com/app/apikey)
-2. Create an API key (the `gemini-2.5-flash` model is free within rate limits)
-3. Open the MailBuddy options page (right-click the extension icon → Options)
+2. Create an API key (default model: `gemini-3.8-flash`, configurable in Settings)
+3. Open MailBuddy **Settings** (right-click the extension icon → Options, or click the gear icon in the side panel)
 4. Paste your API key → click **Test Connection** → **Save API Key**
 
 ### Step 5 — Use MailBuddy
 
-1. Open Gmail in Chrome
-2. Click the MailBuddy icon in the toolbar (or the puzzle piece → MailBuddy)
-3. The side panel opens → click **Connect Gmail Account**
-4. Grant read-only access
-5. Open any email — the sender is auto-detected
-6. Choose email count (default: 20) and format → click **Generate Summary**
+1. Open Gmail in Chrome/Brave
+2. Click the MailBuddy icon in the toolbar to open the side panel
+3. Enter a sender email (or open an email for auto-detection) or any topic/keyword query
+4. Choose **Max results** (default: 20) and format → click **Generate Summary**
+5. Sign in with your whitelisted Google account when prompted to grant read-only Gmail access
 
 ---
 
